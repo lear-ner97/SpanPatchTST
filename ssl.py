@@ -15,6 +15,8 @@ Created on Sat Jun 21 12:46:53 2025
 
 @author: sami_b
 """
+from ptflops import get_model_complexity_info
+import matplotlib.dates as mdates
 import itertools
 from torch.optim.lr_scheduler import CosineAnnealingLR,CosineAnnealingWarmRestarts
 from real_data import *
@@ -866,31 +868,30 @@ start_time = time.time()
 #change the hyperparameters' values to the ones mentioned in the paper, depending on your dataset and forecasting horizon
 param_grid = {
         "seq_len": [96],
-        "patch_len": [16], #
+        "patch_len": [16], 
         "d_model": [128],
         "n_heads": [16],
         "n_layers": [2],
-        "d_ff": [128], #
-        "dropout": [0.33],
+        "d_ff": [128], 
+        "dropout": [0.3],
         "lr": [1e-4], #
         "batch_size": [64],
         "mask_ratio": [0.4], 
         "weight_decay": [0.05],
         "K": [32], 
-        "attn_dropout": [0.4],
+        "attn_dropout": [0.5],
         "act": ["glu"],
         "pre_norm": [True],
         "hidden_lstm": [128],
         "layer_lstm": [3],
         "dropout_lstm": [0.4]
 }
-
-                 
-overlap_ratio=3
+#### 1. choose the best figures for oil temp 2. repeat the figures of load 3. change x to bold when it refers to a vector in all paper text
+overlap_ratio=2
 PT_EPOCHS =1
 FT_EPOCHS=1
-PRED_LEN = 336
-dn='etth2'
+PRED_LEN = 720
+dn='electricity'
 
 ###################################################################################################################
 keys, values = zip(*param_grid.items())
@@ -903,7 +904,7 @@ best_mse = float("inf")
 best_mae = float("inf")
 best_config = None
 best_model_state = None
-
+best_config_val_loss=float("inf")
 
     # 2. Loop over configs
 for count, config_values in enumerate(sampled_combinations, start=1):
@@ -927,6 +928,8 @@ for count, config_values in enumerate(sampled_combinations, start=1):
 
     params = Params 
     dls = get_dls(params)
+    # After get_dls(params), grab the scaler from the training dataset
+    scaler = dls.train.dataset.scaler  # .dataset twice: ConcatDataset → Subset → Dataset
     
     from torch.utils.data import ConcatDataset, Subset
     
@@ -940,11 +943,12 @@ for count, config_values in enumerate(sampled_combinations, start=1):
     splits = [indices[i*part_size : (i+1)*part_size] for i in range(10)]
     
     # 4. Recombine for each desired split
+    # split data in the same manner as in the literature: 6:2:2
     train_pre_idx   = splits[0] + splits[1] + splits[2] + splits[3] + splits[4]
     val_pre_idx     = splits[5]
-    train_ft_idx    = splits[6]
-    val_ft_idx      = splits[7]
-    final_train_idx = splits[6] + splits[7]
+    train_ft_idx    = splits[0] + splits[1] + splits[2] + splits[3] + splits[4]+splits[5]
+    val_ft_idx      = splits[6]+splits[7]
+    #final_train_idx = splits[6] + splits[7]
     test_ft_idx     = splits[8] + splits[9]
     
     # 5. Create Subsets
@@ -952,18 +956,18 @@ for count, config_values in enumerate(sampled_combinations, start=1):
     val_pre_ds     = Subset(full_dataset, val_pre_idx)
     train_ft_ds    = Subset(full_dataset, train_ft_idx)
     val_ft_ds      = Subset(full_dataset, val_ft_idx)
-    final_train_ds = Subset(full_dataset, final_train_idx)
+    #final_train_ds = Subset(full_dataset, final_train_idx)
     test_ft_ds     = Subset(full_dataset, test_ft_idx)
 
     
     num_workers=8
     ##
-    train_pre_loader = DataLoader(train_pre_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)#remove sampler
-    val_pre_loader   = DataLoader(val_pre_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
-    train_ft_loader  = DataLoader(train_ft_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
-    val_ft_loader    = DataLoader(val_ft_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
-    final_train_loader=DataLoader(final_train_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
-    test_ft_loader   = DataLoader(test_ft_ds, batch_size=config["batch_size"], shuffle=False, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
+    train_pre_loader = DataLoader(train_pre_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)#remove sampler
+    val_pre_loader   = DataLoader(val_pre_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
+    train_ft_loader  = DataLoader(train_ft_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
+    val_ft_loader    = DataLoader(val_ft_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
+    #final_train_loader=DataLoader(final_train_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
+    test_ft_loader   = DataLoader(test_ft_ds, batch_size=config["batch_size"], shuffle=False)#, pin_memory=True,num_workers=num_workers,persistent_workers=True, worker_init_fn=seed_worker,generator=g)
     
     
     for x,y  in tqdm(train_pre_loader): #dls.train ~ train_pre_loader, dls.valid ~ valid_pre_loader
@@ -1011,9 +1015,37 @@ for count, config_values in enumerate(sampled_combinations, start=1):
     
     train_losses = []
     val_losses = []
+    
+    
+    ###number of params
+    num_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(
+        p.numel() for p in model.parameters() if p.requires_grad
+    )
 
+    print("Total:", num_params)
+    print("Trainable:", trainable_params)
+    
+    ####
+    
+    macs, params = get_model_complexity_info(model,
+                                            (96, 321),   
+                                            as_strings=True,
+                                            print_per_layer_stat=False,
+                                            verbose=False
+                                            )
+
+    print("MACs:", macs) #    474.97 MMac (M million)
+    print("Params:", params) # 701.85 k
+    
+    #training time per epoch
+    epoch_times = []
+    
     for epoch in range(PT_EPOCHS):
-
+        start_time = time.time()
+        # reset memory tracking each epoch
+        torch.cuda.reset_peak_memory_stats(DEVICE)
+        
         model.train()
         train_loss = 0.0
         for x,_ in tqdm(train_pre_loader):
@@ -1064,9 +1096,15 @@ for count, config_values in enumerate(sampled_combinations, start=1):
             optimizer.step()
     
             train_loss += loss.item()
-            
+        
+        end_time = time.time()
+        epoch_times.append(end_time - start_time)
+        # peak memory for this epoch
+        peak_mem = torch.cuda.max_memory_allocated(DEVICE) / 1e9
+        
+        
+        
         avg_train_loss = train_loss / len(train_pre_loader)
-
         scheduler.step()
 
         print(f"Epoch {epoch+1}, LR: {scheduler.get_last_lr()[0]:.6f}")
@@ -1098,25 +1136,28 @@ for count, config_values in enumerate(sampled_combinations, start=1):
                 val_loss += loss.item()
     
         avg_val_loss = val_loss / len(val_pre_loader)
+        print(f"Epoch {epoch+1}/{PT_EPOCHS} → Train Loss: {avg_train_loss:.6f}, Val Loss: {avg_val_loss:.6f}")
+        train_losses.append(avg_train_loss)
+        val_losses.append(avg_val_loss)
+        
         if avg_val_loss<best_val_loss:
             best_val_loss=avg_val_loss
             epochs_no_improve = 0
-
             torch.save(model.state_dict(), f"patchtst_pretrained_best_{PRED_LEN}_{dn}.pth")
-
             print(f"✅ Best model saved with val loss: {best_val_loss:.6f}")
-        print(f"Epoch {epoch+1}/{PT_EPOCHS} → Train Loss: {avg_train_loss:.6f}, Val Loss: {avg_val_loss:.6f}")
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
+        
+        # if avg_val_loss < best_val_loss:
+        #     best_val_loss = avg_val_loss
         else:
             epochs_no_improve += 1
             if epochs_no_improve > patience:
                 print(f"Early stopping triggered at epoch {epoch+1}")
                 break
-        train_losses.append(avg_train_loss)
-        val_losses.append(avg_val_loss)
 
-    import matplotlib.pyplot as plt
+
+    print("\n===== Summary =====")
+    print(f"Avg epoch time (s): {sum(epoch_times)/len(epoch_times):.2f}")
+    print(f"Max peak memory (GB): {peak_mem:.2f}")
 
     epochs = range(1, len(train_losses) + 1)
     
@@ -1219,6 +1260,17 @@ for count, config_values in enumerate(sampled_combinations, start=1):
     
     train_losses = []
     val_losses = []
+    
+    ###number of params
+    num_params_total = sum(p.numel() for p in forecast_model.parameters())
+    trainable_params_FT = sum(
+        p.numel() for p in forecast_model.parameters() if p.requires_grad
+    )
+
+    print("Total:", num_params_total)
+    print("Trainable:", trainable_params_FT) # #params of prediction head, remember the formula of #overlapping patches and 
+    # linear layer #params
+    
     for epoch in range(FT_EPOCHS):
         #parallel
        # train_ft_sampler.set_epoch(epoch)
@@ -1243,9 +1295,10 @@ for count, config_values in enumerate(sampled_combinations, start=1):
             optimizer.step()
             total_loss += loss.item()
 
-        print(f"Forecast epoch {epoch+1}, loss = {total_loss / len(train_ft_loader):.4f}")
-
         avg_train_loss = total_loss / len(train_ft_loader)
+        print(f"Forecast epoch {epoch+1}, loss = {avg_train_loss:.4f}")
+
+        
         scheduler.step()
         
         print(f"Epoch {epoch+1}, LR: {scheduler.get_last_lr()[0]:.6f}")
@@ -1265,22 +1318,24 @@ for count, config_values in enumerate(sampled_combinations, start=1):
         
             avg_val_loss = val_loss / len(val_ft_loader)
             print(f"Epoch {epoch+1}, Val Loss: {avg_val_loss:.6f}")
-        
+            train_losses.append(avg_train_loss)
+            val_losses.append(avg_val_loss)
             # Save model if validation loss improves
             if avg_val_loss < best_val_loss:
                 best_val_loss = avg_val_loss
                 epochs_no_improve = 0
-                torch.save(forecast_model.state_dict(), best_ft_model_path)
-                #torch.save(lstm.state_dict(), "best_lstm.pth")
-                print(f"✅ Saved new best model with val loss {best_val_loss:.6f}")
+
             else:
                 epochs_no_improve += 1
                 if epochs_no_improve > patience:
                     print(f"Early stopping triggered at epoch {epoch+1}")
                     break
-            train_losses.append(avg_train_loss)
-            val_losses.append(avg_val_loss)
-    ##
+    if best_val_loss<best_config_val_loss:
+        best_config_val_loss=best_val_loss
+        best_config=config
+        torch.save(forecast_model.state_dict(), best_ft_model_path)
+        print(f"✅ Saved new best model with val loss {best_val_loss:.6f}")
+    
     epochs = range(1, len(train_losses) + 1)
     
     plt.figure(figsize=(10, 6))
@@ -1301,149 +1356,200 @@ for count, config_values in enumerate(sampled_combinations, start=1):
     
    ################################################################# retrain using train+val
 
-    forecast_model.load_state_dict(torch.load(best_ft_model_path)) 
-    train_losses = []
-    for epoch in range(FT_EPOCHS):
+    # forecast_model.load_state_dict(torch.load(best_ft_model_path)) 
+    # train_losses = []
+    # for epoch in range(FT_EPOCHS):
 
-        forecast_model.train()
-        total_loss = 0
-        for x, y in final_train_loader:
+    #     forecast_model.train()
+    #     total_loss = 0
+    #     for x, y in final_train_loader:
 
-            x = x.squeeze(-1).to(DEVICE)#.unsqueeze(2)
-            y = y.squeeze(-1).to(DEVICE)  # [B, PRED_LEN]
+    #         x = x.squeeze(-1).to(DEVICE)#.unsqueeze(2)
+    #         y = y.squeeze(-1).to(DEVICE)  # [B, PRED_LEN]
 
-            out = forecast_model(x)  # [B, PRED_LEN, 1]
-            out = out.squeeze(-1)    # [B, PRED_LEN]
-            loss = criterion(out, y.squeeze(-1))
-            optimizer.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(forecast_model.parameters(), max_norm=1.0)
-            optimizer.step()
-            total_loss += loss.item()
+    #         out = forecast_model(x)  # [B, PRED_LEN, 1]
+    #         out = out.squeeze(-1)    # [B, PRED_LEN]
+    #         loss = criterion(out, y.squeeze(-1))
+    #         optimizer.zero_grad()
+    #         loss.backward()
+    #         torch.nn.utils.clip_grad_norm_(forecast_model.parameters(), max_norm=1.0)
+    #         optimizer.step()
+    #         total_loss += loss.item()
 
-        print(f"Final training epoch {epoch+1}, loss = {total_loss / len(final_train_loader):.4f}")
-        avg_train_loss = total_loss / len(final_train_loader)
-        scheduler.step()
-        train_losses.append(avg_train_loss)
-        print(f"Epoch {epoch+1}, LR: {scheduler.get_last_lr()[0]:.6f}")
+    #     print(f"Final training epoch {epoch+1}, loss = {total_loss / len(final_train_loader):.4f}")
+    #     avg_train_loss = total_loss / len(final_train_loader)
+    #     scheduler.step()
+    #     train_losses.append(avg_train_loss)
+    #     print(f"Epoch {epoch+1}, LR: {scheduler.get_last_lr()[0]:.6f}")
     
-    torch.save(forecast_model.state_dict(), best_ft_model_path)
-    epochs = range(1, len(train_losses) + 1)
+    # torch.save(forecast_model.state_dict(), best_ft_model_path)
+    # epochs = range(1, len(train_losses) + 1)
     
-    plt.figure(figsize=(10, 6))
-    plt.plot(epochs, train_losses, label='final Training Loss', marker='o', color='blue')
+    # plt.figure(figsize=(10, 6))
+    # plt.plot(epochs, train_losses, label='final Training Loss', marker='o', color='blue')
     
-    plt.xlabel('Epoch')
-    plt.ylabel('Loss')
-    plt.title('final training loss')
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
+    # plt.xlabel('Epoch')
+    # plt.ylabel('Loss')
+    # plt.title('final training loss')
+    # plt.legend()
+    # plt.grid(True)
+    # plt.tight_layout()
+    # plt.show()
     
  
     
  ################################## testing
-    forecast_model.load_state_dict(torch.load(best_ft_model_path)) 
-    forecast_model.eval()
-    #lstm.load_state_dict(torch.load("best_lstm.pth")) 
-    #lstm.eval()
-    preds, trues, inputs = [], [], []
-    with torch.no_grad():
-        for x, y in test_ft_loader:
-            #x = torch.cat([x, x_calendar[:,:,-2:]], dim=-1)
-            x, y = x.to(DEVICE), y.to(DEVICE)
-            x = x.squeeze(-1).to(DEVICE)#.unsqueeze(2)
-            y = y.squeeze(-1).to(DEVICE)  # [B, PRED_LEN]
+forecast_model.load_state_dict(torch.load(best_ft_model_path)) 
+forecast_model.eval()
+#lstm.load_state_dict(torch.load("best_lstm.pth")) 
+#lstm.eval()
+preds, trues, inputs = [], [], []
+with torch.no_grad():
+    for x, y in test_ft_loader:
+        #x = torch.cat([x, x_calendar[:,:,-2:]], dim=-1)
+        x, y = x.to(DEVICE), y.to(DEVICE)
+        x = x.squeeze(-1).to(DEVICE)#.unsqueeze(2)
+        y = y.squeeze(-1).to(DEVICE)  # [B, PRED_LEN]
 
-            out = forecast_model(x)  # [B, PRED_LEN, 1]
-            out = out.squeeze(-1)    # [B, PRED_LEN]
-            
-            preds.append(out.cpu().numpy())
-            trues.append(y.squeeze(-1).cpu().numpy())                
-            inputs.append(x.squeeze(-1).squeeze(-1).cpu().numpy())
+        out = forecast_model(x)  # [B, PRED_LEN, 1]
+        out = out.squeeze(-1)    # [B, PRED_LEN]
+        
+        preds.append(out.cpu().numpy())
+        trues.append(y.squeeze(-1).cpu().numpy())                
+        inputs.append(x.squeeze(-1).squeeze(-1).cpu().numpy())
 
-    preds = np.concatenate(preds, axis=0)
-    trues = np.concatenate(trues, axis=0)
-    inputs = np.concatenate(inputs, axis=0) 
+preds = np.concatenate(preds, axis=0)
+trues = np.concatenate(trues, axis=0)
+inputs = np.concatenate(inputs, axis=0) 
 
-    from copy import deepcopy
-    mse = np.mean((preds - trues) ** 2)
-    mae = np.mean(np.abs(preds - trues))
-    print(f"Test MSE: {mse:.6f}, MAE: {mae:.6f}")
-    if mse < best_mse:
-        best_mse = mse
-        best_mae = mae
-        best_config = deepcopy(config)
-        best_model_state = deepcopy(forecast_model.state_dict())
-        # Save best model
-        torch.save(best_model_state, f"final_model_{PRED_LEN}_{dn}.pth")
+from copy import deepcopy
+mse = np.mean((preds - trues) ** 2)
+mae = np.mean(np.abs(preds - trues))
+#preds and trues shape: (n_samples, pred_len, n_target_variables(7))
+# print("preds shape: "+str(preds.shape))
+# print("trues shape: "+str(trues.shape))
+print(f"Test MSE: {mse:.6f}, MAE: {mae:.6f}")
+# if mse < best_mse:
+#     best_mse = mse
+#     best_mae = mae
+#     best_config = deepcopy(config)
+#     best_model_state = deepcopy(forecast_model.state_dict())
+#     # Save best model
+#     torch.save(best_model_state, f"final_model_{PRED_LEN}_{dn}.pth")
 
-        # File name includes prediction length
-        filename = f"best_config_predlen_{PRED_LEN}_{dn}.txt"
-        
-        # Save to file
-        with open(filename, "w") as f:
-            f.write(f"Best Config (PRED_LEN={PRED_LEN}):\n")
-            for k, v in best_config.items():
-                f.write(f"{k}: {v}\n")
-            f.write(f"\nTest MSE: {best_mse:.6f}\n")
-            f.write(f"Test MAE: {best_mae:.6f}\n")
-        
-        print(f"Best configuration saved to '{filename}'")
-        sample_idx = 20
-        input_len = inputs.shape[1]
-        pred_len = preds.shape[1]
-        
-        # Time axes
-        t_input = np.arange(input_len)
-        t_pred = np.arange(input_len, input_len + pred_len)
-        
-        
-        #generate a random integer between 0 and c_in-1
-        import random
-        dimension=random.randint(0, c_in - 1)
-        
-        data = {
-        'Time': t_pred,  # Time values
-        'True': trues[sample_idx][:, dimension],  # True values
-        'Prediction': preds[sample_idx][:, dimension]  # Predicted values
-        }
-        
-        # Convert data to DataFrame
-        df = pd.DataFrame(data)
-        
-        # Export to CSV
-        df.to_csv(f'{dn}_PRED_LEN_{PRED_LEN}_true_vs_pred.csv', index=False)
-        
-        plt.figure()
-        
-        # Input history
-        plt.plot(t_input, inputs[sample_idx][:,dimension], label='Input', color='blue')
-        
-        # Ground truth
-        plt.plot(t_pred, trues[sample_idx][:,dimension], label='True', color='green')
-        
-        # Prediction
-        plt.plot(t_pred, preds[sample_idx][:,dimension], label='Prediction', color='red', linestyle='--')
-        
-        #plt.title("PatchTST Forecast with Input History")
-        plt.xlabel("time")
-        plt.ylabel("value")
-        plt.grid(True)
-        plt.legend()
-        plt.tight_layout()
-        # Save the figure BEFORE showing it
-        filename = f"{dn}_PRED_LEN_{PRED_LEN}.png"
-        plt.savefig(filename)
-        print(f"Figure saved as '{filename}'")
-        plt.show()
-
-
-    end_time = time.time()
-    print(f"\nTotal execution time: {end_time - start_time:.2f} seconds")
-
-
+#     # File name includes prediction length
+#     filename = f"best_config_predlen_{PRED_LEN}_{dn}.txt"
     
+#     # Save to file
+#     with open(filename, "w") as f:
+#         f.write(f"Best Config (PRED_LEN={PRED_LEN}):\n")
+#         for k, v in best_config.items():
+#             f.write(f"{k}: {v}\n")
+#         f.write(f"\nTest MSE: {best_mse:.6f}\n")
+#         f.write(f"Test MAE: {best_mae:.6f}\n")
     
- 
+#     print(f"Best configuration saved to '{filename}'")
+    
+input_len = inputs.shape[1]
+n_samples, pred_len, n_vars = preds.shape
+
+
+preds_orig  = scaler.inverse_transform(preds.reshape(-1, n_vars)).reshape(n_samples, pred_len, n_vars)
+trues_orig  = scaler.inverse_transform(trues.reshape(-1, n_vars)).reshape(n_samples, pred_len, n_vars)
+inputs_orig = scaler.inverse_transform(inputs.reshape(-1, n_vars)).reshape(n_samples, input_len, n_vars)
+        
+
+# Time axes
+t_input = np.arange(input_len)
+t_pred = np.arange(input_len, input_len + pred_len)
+
+
+#to plot electric load prediction vs true: you can generate a random integer between 0 and c_in-2
+#to plot oil temperature prediction vs true, set the dimension to -1
+import random
+#dim 2 is fine for plot
+
+
+
+
+# data = {
+# 'Time': t_pred,  # Time values
+# 'True': trues[sample_idx][:, dimension],  # True values
+# 'Prediction': preds[sample_idx][:, dimension]  # Predicted values
+# }
+
+# # Convert data to DataFrame
+# df = pd.DataFrame(data)
+
+# # Export to CSV
+# df.to_csv(f'{dn}_PRED_LEN_{PRED_LEN}_true_vs_pred.csv', index=False)
+dimension=-1#random.randint(0, c_in - 2) 
+sample_idx = random.randint(0, 2000)
+
+plt.figure(figsize=(10, 6), dpi=300)
+# Input history
+plt.plot(t_input, inputs_orig[sample_idx][:,dimension], label='Input', color='blue', linewidth=2.5)
+# Ground truth
+plt.plot(t_pred, trues_orig[sample_idx][:,dimension], label='True', color='green', linewidth=2.5)
+# Prediction
+plt.plot(t_pred, preds_orig[sample_idx][:,dimension], label='Prediction',
+         color='red', linestyle='--', linewidth=2.5,marker='o', markersize=4)
+#plt.title("PatchTST Forecast with Input History")
+plt.xlabel("Time", fontsize=14)
+plt.ylabel("Oil temperature", fontsize=14)
+plt.xticks(fontsize=12)
+plt.yticks(fontsize=12)
+plt.legend(fontsize=12)
+plt.grid(True, linestyle='--', alpha=0.6)
+plt.tight_layout()
+# Save the figure BEFORE showing it
+filename = f"ORIG_{dn}_{PRED_LEN}_DIM_{dimension}.pdf"
+plt.savefig('new_figures/'+filename, bbox_inches='tight')
+plt.show()
+
+
+#per-variable evaluation
+errors = preds_orig - trues_orig  # same shape
+
+# Per-variable RMSE
+rmse_per_var = np.sqrt(np.mean(errors**2, axis=(0, 1)))
+# Per-variable MAE
+mae_per_var = np.mean(np.abs(errors), axis=(0, 1))  # shape: (n_vars,)
+print("rmse per variable: "+str(rmse_per_var))
+print("mae per variable: "+str(mae_per_var))
+
+std_per_var = np.std(trues_orig, axis=(0, 1))
+
+# Normalized metrics
+nrmse_per_var = rmse_per_var / std_per_var
+nmae_per_var = mae_per_var / std_per_var
+
+print("Normalized RMSE per variable:", nrmse_per_var)
+print("Normalized MAE per variable:", nmae_per_var)
+    
+end_time = time.time()
+print(f"\nTotal execution time: {end_time - start_time:.2f} seconds")
+
+
+
+
+
+# var = 'LULL'
+# data1 = pd.read_csv('dataset/ETTm1.csv')
+# data2 = pd.read_csv('dataset/ETTm2.csv')
+# time = pd.to_datetime(data1['date'])
+# fig, ax = plt.subplots()
+# ax.plot(time, data1[var], label='ETTm1')
+# ax.plot(time, data2[var], label='ETTm2')
+# #ax.set_title(var)
+# ax.legend()
+# # --- improve date axis readability ---
+# ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))   # show every month
+# ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))   # format labels
+# plt.xticks(rotation=45)
+# plt.tight_layout()
+# plt.savefig(f'{var}.pdf', format='pdf', bbox_inches='tight')
+# plt.show()
+
+#number of params
+#data=pd.read_csv('dataset/electricity.csv')
