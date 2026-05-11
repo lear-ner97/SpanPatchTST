@@ -34,6 +34,7 @@ Once you set the hyperparameters' values, you run ssl.py. You will see the evolu
 *Execution time. <br>
 
 ## Hyperparameter values for the supervised model
+The supervised.py is run similarly to ssl.py <br>
 *Etth1 <br>
 overlap_ratio=2, FT_EPOCHS=30 <br>
 Etth1,96: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
