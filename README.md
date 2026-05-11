@@ -33,6 +33,55 @@ Once you set the hyperparameters' values, you run ssl.py. You will see the evolu
 *The visualization of test actual data vs prediction will be displayed and saved as '{dn}_PRED_LEN_{pred_len}.png'.<br>
 *Execution time. <br>
 
+## Hyperparameter values for the supervised model
+*Etth1 <br>
+overlap_ratio=2, FT_EPOCHS=30 <br>
+Etth1,96: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.410118, MAE: 0.415940 <br>
+Etth1,192:  {'seq_len': 96, 'patch_len': 16, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.456468, MAE: 0.438087 <br>
+Etth1,336:  {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.482462, MAE: 0.457732 <br>
+Etth1, 720:  {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.565161, MAE: 0.519746 <br>
+Etth1 avg: mse 0.4785 , mae 0.4578 <br>
+<br>
+*Etth2 <br>
+overlap_ratio=2, FT_EPOCHS=30  <br>
+Etth2,96: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.287266, MAE: 0.341535 <br>
+Etth2, 192: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.365723, MAE: 0.398220 <br>
+Etth2, 336: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.393114, MAE: 0.424888 <br>
+Etth2, 720: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 128, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'glu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.427908, MAE: 0.446069 <br>
+Etth2 avg:  mse 0.3685, mae: 0.4026 <br>
+
+*Ettm2 <br>
+overlap_ratio=2, FT_EPOCHS=20  <br>
+Ettm2,96: {'seq_len': 96, 'patch_len': 16, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.176082, MAE: 0.258839 <br>
+Ettm2,192: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.243887, MAE: 0.301891 <br>
+Ettm2, 336: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.305886, MAE: 0.342940 <br>
+Ettm2, 720: {'seq_len': 96, 'patch_len': 16, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.401909, MAE: 0.401848 <br>
+Ettm2 avg: mse 0.2819, mae 0.3263 <br>
+
+*Ettm1 <br>
+overlap_ratio=2, FT_EPOCHS=20 <br>
+Ettm1,96: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.328322, MAE: 0.369410 <br>
+Ettm1,192: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.365206, MAE: 0.385820 <br>
+Ettm1,336: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.395741, MAE: 0.407039 <br>
+Ettm1,720: {'seq_len': 96, 'patch_len': 12, 'd_model': 128, 'n_heads': 16, 'n_layers': 2, 'd_ff': 256, 'dropout': 0.3, 'lr': 0.0001, 'batch_size': 64, 'mask_ratio': 0.3, 'weight_decay': 0.05, 'K': 32, 'attn_dropout': 0.4, 'act': 'gelu', 'pre_norm': True, 'hidden_lstm': 128, 'layer_lstm': 3, 'dropout_lstm': 0.4} <br>
+Test MSE: 0.450898, MAE: 0.437003 <br>
+Ettm1 avg: mse 0.385, mae 0.3998 <br>
+
 ## Acknowledgement
 Through our work, we tried to improve the results of the paper [A Time Series is Worth 64 Words: Long-term Forecasting with Transformers](https://arxiv.org/abs/2211.14730). We truly appreciate the authors' [Github repository](https://github.com/yuqinie98/PatchTST?tab=readme-ov-file) for the valuable code base. <br>
 
