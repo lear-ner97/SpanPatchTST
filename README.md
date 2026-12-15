@@ -1,5 +1,5 @@
 # SpanPatchTST
-This is the official implementation of our paper : "SpanPatchTST:  SpanPatchTST: A Self-Supervised Learning Model for Short-term  and Mid-term Energy Load Forecasting" 
+This is the official implementation of our paper : "SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature" 
 
 ## step-by-step guidelines to reproduce the results
 
@@ -87,4 +87,4 @@ Ettm1 avg: mse 0.385, mae 0.3998 <br>
 Through our work, we tried to improve the results of the paper [A Time Series is Worth 64 Words: Long-term Forecasting with Transformers](https://arxiv.org/abs/2211.14730). We truly appreciate the authors' [Github repository](https://github.com/yuqinie98/PatchTST?tab=readme-ov-file) for the valuable code base. <br>
 
 ## 📬 Contact
-If you have questions or encounter issues, please [open an issue](https://github.com/lear-ner97/SpanPatchTST/issues).
+If you have questions or encounter issues, please [open an issue](https://github.com/lear-ner97/SpanPatchTST/issues) or send an email to sami.benbrahim@mail.concordia.ca.
