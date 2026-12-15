@@ -1,5 +1,5 @@
 # 🔬 Official Code of 
-[**"SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature"**](https://doi.org/10.1007/s40435-025-01701-x)  
+[**"SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature"**](https://doi.org/10.1016/j.segan.2026.102377)  
 Published in *Sustainable Energy, Grids and Networks, 2026*
 
 
