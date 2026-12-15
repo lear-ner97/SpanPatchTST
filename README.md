@@ -1,5 +1,7 @@
-# SpanPatchTST
-This is the official implementation of our paper : "SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature" 
+# 🔬 Official Code of 
+[**"SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature"**](https://doi.org/10.1007/s40435-025-01701-x)  
+Published in *Sustainable Energy, Grids and Networks, 2026*
+
 
 ## step-by-step guidelines to reproduce the results
 
@@ -88,3 +90,21 @@ Through our work, we tried to improve the results of the paper [A Time Series is
 
 ## 📬 Contact
 If you have questions or encounter issues, please [open an issue](https://github.com/lear-ner97/SpanPatchTST/issues) or send an email to sami.benbrahim@mail.concordia.ca.
+
+## 📖 Citation
+
+If you use this code or find our work helpful, please consider citing:
+
+```bibtex
+@article{BENBRAHIM2026102377,
+title = {SpanPatchTST: A self-supervised learning framework for short- and mid-term forecasting of power transformer load and oil temperature},
+journal = {Sustainable Energy, Grids and Networks},
+volume = {47},
+pages = {102377},
+year = {2026},
+issn = {2352-4677},
+doi = {https://doi.org/10.1016/j.segan.2026.102377},
+url = {https://www.sciencedirect.com/science/article/pii/S2352467726002596},
+author = {Sami {Ben Brahim} and Manar Amayri and Nizar Bouguila}
+}
+
