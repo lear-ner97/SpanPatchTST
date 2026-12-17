@@ -9,13 +9,13 @@ Published in *Sustainable Energy, Grids and Networks, 2026*
 put all the github repo in a single folder and install the packages listed in the main file ssl.py, lines 18-45
 
 ## Reproducibility of the results
-In ssl.py, lines 867-893, you should keep the following hyperparameters with the same values as in the code: <br>
+In ssl.py, you should keep the following hyperparameters with the same values as in the code: <br>
 seq_len=96, d_model=128, n_heads=16, n_layers=2, weight_decay=0.05, K=32.<br>
 Note: hidden_lstm, layer_lstm, and dropout_lstm have no influence on our model (our model does not contain any lstm layer). They were used when we tried to see the effect of adding an lstm encoder. 
 
 <br>
 
-The remaining hyperparameters whose values are changed throughout the expriments are the following (**refer to Table 1 in the paper to check the exact values**):<br>
+The remaining hyperparameters (lines 70-95 in ssl.py) whose values are changed throughout the expriments are the following (**refer to Table 1 in the paper to check the exact values for each experiment**):<br>
 *patch_len: each input time series of length 96 is divided into patches, where the patch size = patch_len.
 *d_ff: the number of neurons in the FeedForward Network (FFN).<br>
 *dropout: the dropout probability of the dropout function to apply on the input embedding result.<br>
@@ -32,7 +32,7 @@ The remaining hyperparameters whose values are changed throughout the expriments
 *dn: the dataset. Four datasets are used in our paper 'etth1', 'etth2', 'ettm1', and 'ettm2'. For more information about these datasets, you can refer to the [Informer paper's Github repository](https://github.com/zhouhaoyi/Informer2020).<br>
 
 ## Training and expected result
-Once you set the hyperparameters' values, you run ssl.py. You will see the evolution of the pretraining loss (train vs validation), finetuning loss (train vs validation). Finally, you will get the following:<br>
+Once you set the hyperparameters' values please run ssl.py. You will see the evolution of the pretraining loss (train vs validation), finetuning loss (train vs validation). Finally, you will get the following:<br>
 *Test MSE, Test MAE. <br>
 *The weights of the best performing model will be saved in 'best_config_predlen_{pred_len}_{dn}.txt'.<br>
 *The visualization of test actual data vs prediction will be displayed and saved as '{dn}_PRED_LEN_{pred_len}.png'.<br>
