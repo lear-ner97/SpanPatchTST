@@ -31,6 +31,173 @@ def create_mask_with_contig_block(bs, num_patch, mask_ratio,max_n_contig): #24ho
 
     return mask
 
+# D3: rotary positional embedding
+        ##step1" Define RoPE helper function
+def apply_rotary_pos_emb(x, sin, cos):
+    # x: [batch, heads, seq_len, head_dim]
+    x1, x2 = x[..., ::2], x[..., 1::2]
+    x_rotated = torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], dim=-1) #eq34 of the paper "ROFORMER: ENHANCED TRANSFORMER WITH ROTARY POSITION EMBEDDING"
+    return x_rotated
+
+    #step2: Generate sinusoidal angles (once per forward pass)
+    
+def get_sin_cos(seq_len, head_dim, device):
+    position = torch.arange(seq_len, device=device).unsqueeze(1)
+    freq = torch.pow(10000, -torch.arange(0, head_dim, 2, device=device) / head_dim)
+    angles = position * freq
+    return torch.sin(angles), torch.cos(angles)
+
+
+# D4, D5: our modified multiheadattention module includes the addition of hybrid norm, rope, and talking-heads mechanism
+class MultiheadAttention(nn.Module):
+    def __init__(self, d_model, n_heads, d_k=None, d_v=None, res_attention=False, attn_dropout=0., proj_dropout=0., qkv_bias=True, lsa=False,talking_heads=False):
+        """Multi Head Attention Layer
+        Input shape:
+            Q:       [batch_size (bs) x max_q_len x d_model]
+            K, V:    [batch_size (bs) x q_len x d_model]
+            mask:    [q_len x q_len]
+        """
+        super().__init__()
+        d_k = d_model // n_heads if d_k is None else d_k
+        d_v = d_model // n_heads if d_v is None else d_v
+
+        self.n_heads, self.d_k, self.d_v = n_heads, d_k, d_v
+        
+        #for QKV normalization: 
+        self.norm_q = nn.LayerNorm(d_model)
+        self.norm_k = nn.LayerNorm(d_model)
+        self.norm_v = nn.LayerNorm(d_model)
+
+        self.W_Q = nn.Linear(d_model, d_k * n_heads, bias=qkv_bias)
+        self.W_K = nn.Linear(d_model, d_k * n_heads, bias=qkv_bias)
+        self.W_V = nn.Linear(d_model, d_v * n_heads, bias=qkv_bias)
+
+        # Scaled Dot-Product Attention (multiple heads)
+        self.res_attention = res_attention
+        self.sdp_attn = ScaledDotProductAttention(d_model, n_heads, attn_dropout=attn_dropout, res_attention=self.res_attention, lsa=lsa,talking_heads=talking_heads)
+
+        # Poject output
+        self.to_out = nn.Sequential(nn.Linear(n_heads * d_v, d_model), nn.Dropout(proj_dropout))
+
+
+    def forward(self, Q:Tensor, K:Optional[Tensor]=None, V:Optional[Tensor]=None, prev:Optional[Tensor]=None,
+                key_padding_mask:Optional[Tensor]=None, attn_mask:Optional[Tensor]=None):
+
+        bs = Q.size(0)
+        if K is None: K = Q
+        if V is None: V = Q
+        
+        # #for QKV normalization
+        Q = self.norm_q(Q)
+        K = self.norm_k(K)
+        V = self.norm_v(V)
+        
+        # Linear (+ split in multiple heads)
+        q_s = self.W_Q(Q).view(bs, -1, self.n_heads, self.d_k).transpose(1,2)       # q_s    : [bs x n_heads x max_q_len x d_k] = (16,8,23,128/8=16)
+        k_s = self.W_K(K).view(bs, -1, self.n_heads, self.d_k).permute(0,2,3,1)     # k_s    : [bs x n_heads x d_k x q_len] - transpose(1,2) + transpose(2,3)
+        v_s = self.W_V(V).view(bs, -1, self.n_heads, self.d_v).transpose(1,2)       # v_s    : [bs x n_heads x q_len x d_v]
+
+        # Apply Scaled Dot-Product Attention (multiple heads)
+        if self.res_attention:
+            output, attn_weights, attn_scores = self.sdp_attn(q_s, k_s, v_s, prev=prev, key_padding_mask=key_padding_mask, attn_mask=attn_mask)
+        else:
+            output, attn_weights = self.sdp_attn(q_s, k_s, v_s, key_padding_mask=key_padding_mask, attn_mask=attn_mask)
+        # output: [bs x n_heads x q_len x d_v], attn: [bs x n_heads x q_len x q_len], scores: [bs x n_heads x max_q_len x q_len]
+
+        # back to the original inputs dimensions
+        output = output.transpose(1, 2).contiguous().view(bs, -1, self.n_heads * self.d_v) # output: [bs x q_len x n_heads * d_v]
+        output = self.to_out(output)
+
+        if self.res_attention: return output, attn_weights, attn_scores
+        else: return output, attn_weights
+
+
+
+
+
+class ScaledDotProductAttention(nn.Module):
+    r"""Scaled Dot-Product Attention module (Attention is all you need by Vaswani et al., 2017) with optional residual attention from previous layer
+    (Realformer: Transformer likes residual attention by He et al, 2020) and locality self sttention (Vision Transformer for Small-Size Datasets
+    by Lee et al, 2021)"""
+
+    def __init__(self, d_model, n_heads, attn_dropout=0., res_attention=False, lsa=False,talking_heads=False):
+        super().__init__()
+        self.attn_dropout = nn.Dropout(attn_dropout)
+        self.res_attention = res_attention
+        head_dim = d_model // n_heads
+        self.scale = nn.Parameter(torch.tensor(head_dim ** -0.5), requires_grad=lsa)
+        self.lsa = lsa
+        self.talking_heads = talking_heads
+        if talking_heads:
+            self.pre_softmax_proj = nn.Linear(n_heads, n_heads, bias=False)
+            self.post_softmax_proj = nn.Linear(n_heads, n_heads, bias=False)
+
+    def forward(self, q:Tensor, k:Tensor, v:Tensor, prev:Optional[Tensor]=None, key_padding_mask:Optional[Tensor]=None, attn_mask:Optional[Tensor]=None):
+        '''
+        Input shape:
+            q               : [bs x n_heads x max_q_len x d_k]
+            k               : [bs x n_heads x d_k x seq_len]
+            v               : [bs x n_heads x seq_len x d_v]
+            prev            : [bs x n_heads x q_len x seq_len]
+            key_padding_mask: [bs x seq_len]
+            attn_mask       : [1 x seq_len x seq_len]
+        Output shape:
+            output:  [bs x n_heads x q_len x d_v]
+            attn   : [bs x n_heads x q_len x seq_len]
+            scores : [bs x n_heads x q_len x seq_len]
+        '''
+        #option 1: standard/absolute attention
+        # Scaled MatMul (q, k) - similarity scores for all pairs of positions in an input sequence
+        #attn_scores = torch.matmul(q, k) * self.scale      # attn_scores : [bs x n_heads x max_q_len x q_len]
+       
+        #option2: rope
+       #  #q, k: [bs, heads, seq_len, head_dim]
+        seq_len = q.size(-2)
+        head_dim = q.size(-1)
+        sin, cos = get_sin_cos(seq_len, head_dim, q.device)  # [seq_len, head_dim/2]
+        # reshape sin, cos for broadcasting
+        sin = sin.unsqueeze(0).unsqueeze(0)  # [1, 1, seq_len, head_dim/2]
+        cos = cos.unsqueeze(0).unsqueeze(0)
+        # Apply rotary embedding
+        q = apply_rotary_pos_emb(q, sin, cos)
+        k = apply_rotary_pos_emb(k.transpose(-2, -1), sin, cos).transpose(-2, -1)
+       # Compute scaled dot-product attention
+        attn_scores = torch.matmul(q, k) * self.scale
+
+        # Add pre-softmax attention scores from the previous layer (optional)
+        if prev is not None: attn_scores = attn_scores + prev
+        if self.talking_heads:
+            attn_scores = attn_scores.permute(0, 2, 3, 1)  # [bs, q_len, k_len, heads]
+            attn_scores = self.pre_softmax_proj(attn_scores)
+            attn_scores = attn_scores.permute(0, 3, 1, 2)  # [bs, heads, q_len, k_len]
+
+        # Attention mask (optional)
+        if attn_mask is not None:                                     # attn_mask with shape [q_len x seq_len] - only used when q_len == seq_len
+            if attn_mask.dtype == torch.bool:
+                attn_scores.masked_fill_(attn_mask, -np.inf)
+            else:
+                attn_scores += attn_mask
+
+        # Key padding mask (optional)
+        if key_padding_mask is not None:                              # mask with shape [bs x q_len] (only when max_w_len == q_len)
+            attn_scores.masked_fill_(key_padding_mask.unsqueeze(1).unsqueeze(2), -np.inf)
+
+        # normalize the attention weights
+        attn_weights = F.softmax(attn_scores, dim=-1)                 # attn_weights   : [bs x n_heads x max_q_len x q_len]
+        attn_weights = self.attn_dropout(attn_weights)
+        
+        if self.talking_heads:
+            attn_weights = attn_weights.permute(0, 2, 3, 1)  # [bs, q_len, k_len, heads]
+            attn_weights = self.post_softmax_proj(attn_weights)
+            attn_weights = attn_weights.permute(0, 3, 1, 2)  # [bs, heads, q_len, k_len]
+
+        # compute the new values given the attention weights
+        output = torch.matmul(attn_weights, v)                        # output: [bs x n_heads x max_q_len x d_v]
+
+        if self.res_attention: return output, attn_weights, attn_scores
+        else: return output, attn_weights
+        
+        
 #patchtst authors' masking
 def apply_patch_masking(x, mask_ratio=0.3):#apply_patch_masking(x, mask_ratio=0.3)[0] to extract X_MASKED
     """
@@ -418,169 +585,7 @@ class TSTEncoderLayer(nn.Module):
 
 
 
-#our modified multiheadattention module includes the addition of hybrid norm, rope, and talking-heads mechanism
-class MultiheadAttention(nn.Module):
-    def __init__(self, d_model, n_heads, d_k=None, d_v=None, res_attention=False, attn_dropout=0., proj_dropout=0., qkv_bias=True, lsa=False,talking_heads=False):
-        """Multi Head Attention Layer
-        Input shape:
-            Q:       [batch_size (bs) x max_q_len x d_model]
-            K, V:    [batch_size (bs) x q_len x d_model]
-            mask:    [q_len x q_len]
-        """
-        super().__init__()
-        d_k = d_model // n_heads if d_k is None else d_k
-        d_v = d_model // n_heads if d_v is None else d_v
 
-        self.n_heads, self.d_k, self.d_v = n_heads, d_k, d_v
-        
-        #for QKV normalization: 
-        self.norm_q = nn.LayerNorm(d_model)
-        self.norm_k = nn.LayerNorm(d_model)
-        self.norm_v = nn.LayerNorm(d_model)
-
-        self.W_Q = nn.Linear(d_model, d_k * n_heads, bias=qkv_bias)
-        self.W_K = nn.Linear(d_model, d_k * n_heads, bias=qkv_bias)
-        self.W_V = nn.Linear(d_model, d_v * n_heads, bias=qkv_bias)
-
-        # Scaled Dot-Product Attention (multiple heads)
-        self.res_attention = res_attention
-        self.sdp_attn = ScaledDotProductAttention(d_model, n_heads, attn_dropout=attn_dropout, res_attention=self.res_attention, lsa=lsa,talking_heads=talking_heads)
-
-        # Poject output
-        self.to_out = nn.Sequential(nn.Linear(n_heads * d_v, d_model), nn.Dropout(proj_dropout))
-
-
-    def forward(self, Q:Tensor, K:Optional[Tensor]=None, V:Optional[Tensor]=None, prev:Optional[Tensor]=None,
-                key_padding_mask:Optional[Tensor]=None, attn_mask:Optional[Tensor]=None):
-
-        bs = Q.size(0)
-        if K is None: K = Q
-        if V is None: V = Q
-        
-        # #for QKV normalization
-        Q = self.norm_q(Q)
-        K = self.norm_k(K)
-        V = self.norm_v(V)
-        
-        # Linear (+ split in multiple heads)
-        q_s = self.W_Q(Q).view(bs, -1, self.n_heads, self.d_k).transpose(1,2)       # q_s    : [bs x n_heads x max_q_len x d_k] = (16,8,23,128/8=16)
-        k_s = self.W_K(K).view(bs, -1, self.n_heads, self.d_k).permute(0,2,3,1)     # k_s    : [bs x n_heads x d_k x q_len] - transpose(1,2) + transpose(2,3)
-        v_s = self.W_V(V).view(bs, -1, self.n_heads, self.d_v).transpose(1,2)       # v_s    : [bs x n_heads x q_len x d_v]
-
-        # Apply Scaled Dot-Product Attention (multiple heads)
-        if self.res_attention:
-            output, attn_weights, attn_scores = self.sdp_attn(q_s, k_s, v_s, prev=prev, key_padding_mask=key_padding_mask, attn_mask=attn_mask)
-        else:
-            output, attn_weights = self.sdp_attn(q_s, k_s, v_s, key_padding_mask=key_padding_mask, attn_mask=attn_mask)
-        # output: [bs x n_heads x q_len x d_v], attn: [bs x n_heads x q_len x q_len], scores: [bs x n_heads x max_q_len x q_len]
-
-        # back to the original inputs dimensions
-        output = output.transpose(1, 2).contiguous().view(bs, -1, self.n_heads * self.d_v) # output: [bs x q_len x n_heads * d_v]
-        output = self.to_out(output)
-
-        if self.res_attention: return output, attn_weights, attn_scores
-        else: return output, attn_weights
-
-
-##################### rotary positional embedding#############
-        ##step1" Define RoPE helper function
-def apply_rotary_pos_emb(x, sin, cos):
-    # x: [batch, heads, seq_len, head_dim]
-    x1, x2 = x[..., ::2], x[..., 1::2]
-    x_rotated = torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], dim=-1) #eq34 of the paper "ROFORMER: ENHANCED TRANSFORMER WITH ROTARY POSITION EMBEDDING"
-    return x_rotated
-
-    #step2: Generate sinusoidal angles (once per forward pass)
-    
-def get_sin_cos(seq_len, head_dim, device):
-    position = torch.arange(seq_len, device=device).unsqueeze(1)
-    freq = torch.pow(10000, -torch.arange(0, head_dim, 2, device=device) / head_dim)
-    angles = position * freq
-    return torch.sin(angles), torch.cos(angles)
-
-###################################
-
-class ScaledDotProductAttention(nn.Module):
-    r"""Scaled Dot-Product Attention module (Attention is all you need by Vaswani et al., 2017) with optional residual attention from previous layer
-    (Realformer: Transformer likes residual attention by He et al, 2020) and locality self sttention (Vision Transformer for Small-Size Datasets
-    by Lee et al, 2021)"""
-
-    def __init__(self, d_model, n_heads, attn_dropout=0., res_attention=False, lsa=False,talking_heads=False):
-        super().__init__()
-        self.attn_dropout = nn.Dropout(attn_dropout)
-        self.res_attention = res_attention
-        head_dim = d_model // n_heads
-        self.scale = nn.Parameter(torch.tensor(head_dim ** -0.5), requires_grad=lsa)
-        self.lsa = lsa
-        self.talking_heads = talking_heads
-        if talking_heads:
-            self.pre_softmax_proj = nn.Linear(n_heads, n_heads, bias=False)
-            self.post_softmax_proj = nn.Linear(n_heads, n_heads, bias=False)
-
-    def forward(self, q:Tensor, k:Tensor, v:Tensor, prev:Optional[Tensor]=None, key_padding_mask:Optional[Tensor]=None, attn_mask:Optional[Tensor]=None):
-        '''
-        Input shape:
-            q               : [bs x n_heads x max_q_len x d_k]
-            k               : [bs x n_heads x d_k x seq_len]
-            v               : [bs x n_heads x seq_len x d_v]
-            prev            : [bs x n_heads x q_len x seq_len]
-            key_padding_mask: [bs x seq_len]
-            attn_mask       : [1 x seq_len x seq_len]
-        Output shape:
-            output:  [bs x n_heads x q_len x d_v]
-            attn   : [bs x n_heads x q_len x seq_len]
-            scores : [bs x n_heads x q_len x seq_len]
-        '''
-        #option 1: standard/absolute attention
-        # Scaled MatMul (q, k) - similarity scores for all pairs of positions in an input sequence
-        #attn_scores = torch.matmul(q, k) * self.scale      # attn_scores : [bs x n_heads x max_q_len x q_len]
-       
-        #option2: rope
-       #  #q, k: [bs, heads, seq_len, head_dim]
-        seq_len = q.size(-2)
-        head_dim = q.size(-1)
-        sin, cos = get_sin_cos(seq_len, head_dim, q.device)  # [seq_len, head_dim/2]
-        # reshape sin, cos for broadcasting
-        sin = sin.unsqueeze(0).unsqueeze(0)  # [1, 1, seq_len, head_dim/2]
-        cos = cos.unsqueeze(0).unsqueeze(0)
-        # Apply rotary embedding
-        q = apply_rotary_pos_emb(q, sin, cos)
-        k = apply_rotary_pos_emb(k.transpose(-2, -1), sin, cos).transpose(-2, -1)
-       # Compute scaled dot-product attention
-        attn_scores = torch.matmul(q, k) * self.scale
-
-        # Add pre-softmax attention scores from the previous layer (optional)
-        if prev is not None: attn_scores = attn_scores + prev
-        if self.talking_heads:
-            attn_scores = attn_scores.permute(0, 2, 3, 1)  # [bs, q_len, k_len, heads]
-            attn_scores = self.pre_softmax_proj(attn_scores)
-            attn_scores = attn_scores.permute(0, 3, 1, 2)  # [bs, heads, q_len, k_len]
-
-        # Attention mask (optional)
-        if attn_mask is not None:                                     # attn_mask with shape [q_len x seq_len] - only used when q_len == seq_len
-            if attn_mask.dtype == torch.bool:
-                attn_scores.masked_fill_(attn_mask, -np.inf)
-            else:
-                attn_scores += attn_mask
-
-        # Key padding mask (optional)
-        if key_padding_mask is not None:                              # mask with shape [bs x q_len] (only when max_w_len == q_len)
-            attn_scores.masked_fill_(key_padding_mask.unsqueeze(1).unsqueeze(2), -np.inf)
-
-        # normalize the attention weights
-        attn_weights = F.softmax(attn_scores, dim=-1)                 # attn_weights   : [bs x n_heads x max_q_len x q_len]
-        attn_weights = self.attn_dropout(attn_weights)
-        
-        if self.talking_heads:
-            attn_weights = attn_weights.permute(0, 2, 3, 1)  # [bs, q_len, k_len, heads]
-            attn_weights = self.post_softmax_proj(attn_weights)
-            attn_weights = attn_weights.permute(0, 3, 1, 2)  # [bs, heads, q_len, k_len]
-
-        # compute the new values given the attention weights
-        output = torch.matmul(attn_weights, v)                        # output: [bs x n_heads x max_q_len x d_v]
-
-        if self.res_attention: return output, attn_weights, attn_scores
-        else: return output, attn_weights
 
 class Transpose(nn.Module):
     def __init__(self, *dims, contiguous=False): 
@@ -601,34 +606,6 @@ def get_activation_fn(activation):
     
     
 
-#we tested the combination of lstmencoder with patchtst encoder, but this did not lead to better results. Lstmencoder does not have any role in the code    
-class LSTMEncoder(nn.Module):  # renamed to better reflect purpose
-    def __init__(self, input_size, hidden_size, num_layers=1, dropout=0.2):
-        super().__init__()
-        self.lstm = nn.LSTM(
-            input_size=input_size,
-            hidden_size=hidden_size,
-            num_layers=num_layers,
-            dropout=dropout if num_layers > 1 else 0.0,
-            batch_first=True,
-            bidirectional=False
-        )
-        self.dropout = nn.Dropout(dropout)
-
-        # Optional: project hidden_size → input_size (d_model) if they're different
-        self.proj = nn.Identity()
-        if hidden_size != input_size:
-            self.proj = nn.Linear(hidden_size, input_size)#nn.Sequential(
-                # (nn.Linear(hidden_size, input_size)),
-                #  nn.GELU(),
-                #  )
-
-    def forward(self, x):
-        # x: [bs * n_vars, num_patch, d_model]
-        out, _ = self.lstm(x)  # [bs * n_vars, num_patch, hidden_size]
-        out = self.dropout(out)
-        out = self.proj(out)  # [bs * n_vars, num_patch, d_model]
-        return out
     
     
 class PatchTSTEncoder(nn.Module):
@@ -803,3 +780,34 @@ class PatchTST(nn.Module):
         #    [bs x target_dim] for classification
         #    [bs x num_patch x n_vars x patch_len] for pretrain
         return z  
+
+
+
+#we tested the combination of lstmencoder with patchtst encoder, but this did not lead to better results. Lstmencoder does not have any role in the code    
+class LSTMEncoder(nn.Module):  # renamed to better reflect purpose
+    def __init__(self, input_size, hidden_size, num_layers=1, dropout=0.2):
+        super().__init__()
+        self.lstm = nn.LSTM(
+            input_size=input_size,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            dropout=dropout if num_layers > 1 else 0.0,
+            batch_first=True,
+            bidirectional=False
+        )
+        self.dropout = nn.Dropout(dropout)
+
+        # Optional: project hidden_size → input_size (d_model) if they're different
+        self.proj = nn.Identity()
+        if hidden_size != input_size:
+            self.proj = nn.Linear(hidden_size, input_size)#nn.Sequential(
+                # (nn.Linear(hidden_size, input_size)),
+                #  nn.GELU(),
+                #  )
+
+    def forward(self, x):
+        # x: [bs * n_vars, num_patch, d_model]
+        out, _ = self.lstm(x)  # [bs * n_vars, num_patch, hidden_size]
+        out = self.dropout(out)
+        out = self.proj(out)  # [bs * n_vars, num_patch, d_model]
+        return out
